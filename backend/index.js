@@ -483,11 +483,19 @@ app.use((error, req, res, next) => {
 });
 
 function start() {
+  const systemServers = dns.getServers();
+  const fallback = (DNS_SERVERS || '').split(',').map(value => value.trim()).filter(Boolean);
+  let attempt = 0;
   return startRuntime(app, {
     port: PORT,
     configured: Boolean(MONGODB_URI),
     connect: async () => {
-      if (DNS_SERVERS) dns.setServers(DNS_SERVERS.split(',').map(value => value.trim()).filter(Boolean));
+      if (mongoose.connection.readyState === 1) return;
+      if (fallback.length && MONGODB_URI.startsWith('mongodb+srv://')) {
+        const useFallback = attempt++ % 2 === 1;
+        console.log(useFallback ? 'DNS alternativo' : 'DNS do sistema');
+        dns.setServers(useFallback ? fallback : systemServers);
+      }
       await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 15000 });
     },
     initialize: seedDatabase,
